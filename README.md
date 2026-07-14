@@ -4,6 +4,17 @@ Tensity Pro is a high-precision badminton racquet string tension analyzer and di
 
 ---
 
+## 📥 Quick Download (预编译安装包下载)
+
+If you just want to install and use the app on your Android device without compiling it from source:
+👉 Go to the [**GitHub Releases**](https://github.com/yin8ruo/Tensity/releases) page to download the latest precompiled APK directly!
+- **`app-arm64-v8a-release.apk`**: Optimized for 99% of modern Android devices (recommended).
+- **`app-armeabi-v7a-release.apk`**: Compatible with older Android models.
+
+如果您不想自己配置编译环境，可以直接前往 [**Releases 页面**](https://github.com/yin8ruo/Tensity/releases) 下载打包好的 `.apk` 安装包直接安装使用！
+
+---
+
 ## 📐 Scientific Principles & Physics Model
 
 Tensity Pro moves beyond simple 1D frequency-to-tension heuristics. It solves the tension state of the string bed as a two-dimensional elliptical membrane under tension.
