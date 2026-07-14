@@ -28,6 +28,15 @@ scratch/
 tensity_analysis_result.json
 tensity_rackets_backup.json
 
+# AI & Agent internal documentation
+.agents/
+TENSITY_HANDOVER.md
+TENSITY_MANUAL.md
+Tensity_Master_Documentation_v33.md
+羽毛球测磅app大纲.md
+羽毛球测磅app大纲_v2.md
+理论推导.md
+
 # Keep asset files
 !tensity_mobile/assets/**/*.json
 !tensity_mobile/pubspec.yaml
