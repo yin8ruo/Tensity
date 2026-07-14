@@ -1,0 +1,50 @@
+# OS-specific files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# Tensity local configuration
+.tensity_env
+
+# Python Virtual Environment & Cache
+tensity_algo/venv/
+**/__pycache__/
+**/*.pyc
+**/*.pyo
+**/*.pyd
+.pytest_cache/
+
+# Test data, raw recordings & exported packages
+/熏风/
+/Tensity_Export/
+scratch/
+**/*.wav
+**/*.mp3
+**/*.m4a
+tensity_analysis_result.json
+tensity_rackets_backup.json
+
+# Keep asset files
+!tensity_mobile/assets/**/*.json
+!tensity_mobile/pubspec.yaml
+
+# Flutter & Dart specific
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+build/
+**/build/
+tensity_mobile/.dart_tool/
+tensity_mobile/.flutter-plugins
+tensity_mobile/.flutter-plugins-dependencies
+tensity_mobile/.packages
+
+# Rust Specific
+tensity_mobile/rust/target/
