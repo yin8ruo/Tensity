@@ -15,6 +15,7 @@ import 'package:flutter/services.dart';
 
 import 'package:tensity_mobile/src/rust/frb_generated.dart';
 import 'package:tensity_mobile/src/rust/api/physics.dart';
+import 'package:tensity_mobile/services/update_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -28,7 +29,7 @@ class MyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Tensity Pro',
+      title: 'Tensity 弦音测磅',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         brightness: Brightness.dark,
@@ -59,8 +60,14 @@ class _MainScreenState extends State<MainScreen> {
   // State parameters
   String _shapeType = "平头拍 (Isometric)";
   String _activeNode = "center"; // "center", "top", "side"
-  String _stringModel = "默认";
-  List<String> _stringModels = ["默认"];
+  String _stringModel = "默认 (0.66mm尼龙线)";
+  List<String> _stringModels = ["默认 (0.66mm尼龙线)"];
+
+  // Custom parameters controllers
+  final TextEditingController _diameterController = TextEditingController(text: "0.67");
+  final TextEditingController _densityController = TextEditingController(text: "1100.0");
+  final TextEditingController _lEffController = TextEditingController(text: "0.242");
+  final TextEditingController _stringsNController = TextEditingController(text: "22.0");
   
   // Recorded float samples
   List<double>? _centerY;
@@ -338,23 +345,48 @@ class _MainScreenState extends State<MainScreen> {
         _isRecording = state == RecordState.record;
       });
     });
+    
+    // Startup OTA check
+    Future.delayed(const Duration(seconds: 2), () {
+      if (mounted) {
+        UpdateService.checkForUpdates(context, silent: true);
+      }
+    });
   }
 
   Future<void> _loadStringModels() async {
     try {
       final models = await listStringModels();
       setState(() {
-        _stringModels = ["默认", ...models];
+        _stringModels = ["默认 (0.66mm尼龙线)", "手动输入线径", "高级自定义", ...models];
       });
     } catch (e) {
       debugPrint("Failed to load string models: $e");
     }
   }
 
+  String _getFormattedStringModel() {
+    if (_stringModel == "手动输入线径") {
+      final diameter = double.tryParse(_diameterController.text) ?? 0.67;
+      return "CUSTOM:dia=$diameter";
+    } else if (_stringModel == "高级自定义") {
+      final diameter = double.tryParse(_diameterController.text) ?? 0.67;
+      final density = double.tryParse(_densityController.text) ?? 1100.0;
+      final lEff = double.tryParse(_lEffController.text) ?? 0.242;
+      final stringsN = double.tryParse(_stringsNController.text) ?? 22.0;
+      return "CUSTOM:dia=$diameter,den=$density,len=$lEff,num=$stringsN";
+    }
+    return _stringModel;
+  }
+
   @override
   void dispose() {
     _recordSub?.cancel();
     _recorder.dispose();
+    _diameterController.dispose();
+    _densityController.dispose();
+    _lEffController.dispose();
+    _stringsNController.dispose();
     super.dispose();
   }
 
@@ -473,7 +505,7 @@ class _MainScreenState extends State<MainScreen> {
           sideY: sideFloat32,
           sr: BigInt.from(48000),
           shapeType: _shapeType,
-          stringModel: _stringModel,
+          stringModel: _getFormattedStringModel(),
         );
 
         setState(() {
@@ -489,6 +521,32 @@ class _MainScreenState extends State<MainScreen> {
     } catch (e) {
       setState(() {
         _statusMsg = "分析失败: $e";
+      });
+    }
+  }
+
+  Future<void> _recalculateTension() async {
+    if (_centerY == null) return;
+    try {
+      final Float32List? topFloat32 = _topY != null ? Float32List.fromList(_topY!) : null;
+      final Float32List? sideFloat32 = _sideY != null ? Float32List.fromList(_sideY!) : null;
+
+      final res = await analyzeMultiPoint(
+        centerY: _centerY!,
+        topY: topFloat32,
+        sideY: sideFloat32,
+        sr: BigInt.from(48000),
+        shapeType: _shapeType,
+        stringModel: _getFormattedStringModel(),
+      );
+
+      setState(() {
+        _result = res;
+        _statusMsg = "参数更改，张力已重新计算！";
+      });
+    } catch (e) {
+      setState(() {
+        _statusMsg = "重新计算失败: $e";
       });
     }
   }
@@ -792,7 +850,7 @@ class _MainScreenState extends State<MainScreen> {
             sideY: sideFloat32,
             sr: BigInt.from(48000), // Note: Hardcoded assumption that imported file is 48kHz
             shapeType: _shapeType,
-            stringModel: _stringModel,
+            stringModel: _getFormattedStringModel(),
           );
 
           setState(() {
@@ -850,6 +908,18 @@ class _MainScreenState extends State<MainScreen> {
                   ),
                 ]
               : [
+                  if (_activeTab == 0) ...[
+                    IconButton(
+                      icon: const Icon(Icons.feedback_rounded, color: Colors.white70),
+                      tooltip: '反馈校准数据',
+                      onPressed: _showCalibrationFeedbackDialog,
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.system_update_rounded, color: Colors.white70),
+                      tooltip: '检查更新',
+                      onPressed: () => UpdateService.checkForUpdates(context, silent: false),
+                    ),
+                  ],
                   IconButton(
                     icon: const Icon(Icons.refresh_rounded, color: Colors.white70),
                     onPressed: _reset,
@@ -938,6 +1008,7 @@ class _MainScreenState extends State<MainScreen> {
                           setState(() {
                             _shapeType = val;
                           });
+                          _recalculateTension();
                         }
                       },
                     ),
@@ -959,7 +1030,7 @@ class _MainScreenState extends State<MainScreen> {
                         return DropdownMenuItem(
                           value: model,
                           child: Text(model, style: TextStyle(
-                            color: model == "默认" ? Colors.white54 : Colors.white
+                            color: model == "默认 (0.66mm尼龙线)" ? Colors.white54 : Colors.white
                           )),
                         );
                       }).toList(),
@@ -968,23 +1039,162 @@ class _MainScreenState extends State<MainScreen> {
                           setState(() {
                             _stringModel = val;
                           });
+                          _recalculateTension();
                         }
                       },
                     ),
                   ],
                 ),
+                if (_stringModel == "手动输入线径") ...[
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      const Text("自定义线径 (mm):", style: TextStyle(color: Colors.white70)),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: SizedBox(
+                          height: 36,
+                          child: TextField(
+                            controller: _diameterController,
+                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                            style: const TextStyle(color: Colors.white, fontSize: 14),
+                            onChanged: (_) => _recalculateTension(),
+                            decoration: InputDecoration(
+                              contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                              filled: true,
+                              fillColor: Colors.white10,
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(6),
+                                borderSide: BorderSide.none,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+                if (_stringModel == "高级自定义") ...[
+                  const SizedBox(height: 12),
+                  GridView.count(
+                    crossAxisCount: 2,
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    mainAxisSpacing: 10,
+                    crossAxisSpacing: 10,
+                    childAspectRatio: 2.8,
+                    children: [
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text("线径 (mm):", style: TextStyle(color: Colors.white70, fontSize: 12)),
+                          const SizedBox(height: 4),
+                          Expanded(
+                            child: TextField(
+                              controller: _diameterController,
+                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                              style: const TextStyle(color: Colors.white, fontSize: 13),
+                              onChanged: (_) => _recalculateTension(),
+                              decoration: InputDecoration(
+                                contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                filled: true,
+                                fillColor: Colors.white10,
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(6),
+                                  borderSide: BorderSide.none,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text("密度 (kg/m³):", style: TextStyle(color: Colors.white70, fontSize: 12)),
+                          const SizedBox(height: 4),
+                          Expanded(
+                            child: TextField(
+                              controller: _densityController,
+                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                              style: const TextStyle(color: Colors.white, fontSize: 13),
+                              onChanged: (_) => _recalculateTension(),
+                              decoration: InputDecoration(
+                                contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                filled: true,
+                                fillColor: Colors.white10,
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(6),
+                                  borderSide: BorderSide.none,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text("有效弦长 (m):", style: TextStyle(color: Colors.white70, fontSize: 12)),
+                          const SizedBox(height: 4),
+                          Expanded(
+                            child: TextField(
+                              controller: _lEffController,
+                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                              style: const TextStyle(color: Colors.white, fontSize: 13),
+                              onChanged: (_) => _recalculateTension(),
+                              decoration: InputDecoration(
+                                contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                filled: true,
+                                fillColor: Colors.white10,
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(6),
+                                  borderSide: BorderSide.none,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text("穿线数 N:", style: TextStyle(color: Colors.white70, fontSize: 12)),
+                          const SizedBox(height: 4),
+                          Expanded(
+                            child: TextField(
+                              controller: _stringsNController,
+                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                              style: const TextStyle(color: Colors.white, fontSize: 13),
+                              onChanged: (_) => _recalculateTension(),
+                              decoration: InputDecoration(
+                                contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                filled: true,
+                                fillColor: Colors.white10,
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(6),
+                                  borderSide: BorderSide.none,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),
-          const SizedBox(height: 30),
+          const SizedBox(height: 12),
 
           // Interactive Racket Diagram
           _buildRacketDiagram(),
-          const SizedBox(height: 40),
+          const SizedBox(height: 16),
 
           // Action Status Text
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             decoration: BoxDecoration(
               color: Colors.white.withOpacity(0.04),
               borderRadius: BorderRadius.circular(12),
@@ -996,11 +1206,11 @@ class _MainScreenState extends State<MainScreen> {
                 color: _statusMsg.contains("Error") || _statusMsg.contains("失败")
                     ? Colors.redAccent
                     : Colors.white.withOpacity(0.8),
-                fontSize: 14,
+                fontSize: 13,
               ),
             ),
           ),
-          const SizedBox(height: 30),
+          const SizedBox(height: 12),
 
           // Huge Record Button
           _buildRecordButton(),
@@ -1014,96 +1224,83 @@ class _MainScreenState extends State<MainScreen> {
     final isTopMeasured = _topY != null;
     final isSideMeasured = _sideY != null;
 
-    return Center(
-      child: Container(
-        height: 320,
-        width: 240,
-        decoration: BoxDecoration(
-          border: Border.all(color: Colors.white12, width: 2),
-          borderRadius: BorderRadius.all(
-            _shapeType.contains("平头") ? const Radius.elliptical(120, 160) : const Radius.elliptical(120, 180),
-          ),
-          color: Colors.white.withOpacity(0.02),
-          boxShadow: [
-            BoxShadow(
-              color: const Color(0xFF00F2FE).withOpacity(0.03),
-              blurRadius: 30,
-              spreadRadius: 5,
-            )
-          ]
-        ),
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            // Racket grid decoration lines
-            Positioned.fill(
-              child: Opacity(
-                opacity: 0.1,
-                child: GridPaper(
-                  color: Colors.white,
-                  interval: 20,
-                  subdivisions: 1,
+    return Column(
+      children: [
+        Center(
+          child: Container(
+            height: 220,
+            width: 170,
+            decoration: BoxDecoration(
+              border: Border.all(color: Colors.white12, width: 2),
+              borderRadius: BorderRadius.all(
+                _shapeType.contains("平头") ? const Radius.elliptical(85, 70) : const Radius.elliptical(85, 110),
+              ),
+              color: Colors.white.withOpacity(0.01),
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(0xFF00F2FE).withOpacity(0.02),
+                  blurRadius: 20,
+                  spreadRadius: 2,
+                )
+              ]
+            ),
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                Positioned.fill(
+                  child: Opacity(
+                    opacity: 0.05,
+                    child: GridPaper(
+                      color: Colors.white,
+                      interval: 20,
+                      subdivisions: 1,
+                    ),
+                  ),
                 ),
-              ),
+                // Top Node
+                Positioned(
+                  top: 15,
+                  child: _buildInteractiveDot("top", isTopMeasured),
+                ),
+                // Center Node
+                Positioned(
+                  child: _buildInteractiveDot("center", isCenterMeasured),
+                ),
+                // Side Node
+                Positioned(
+                  right: 15,
+                  child: _buildInteractiveDot("side", isSideMeasured),
+                ),
+              ],
             ),
-
-            // Top Node (12 o'clock)
-            Positioned(
-              top: 30,
-              child: _buildRacketNode(
-                id: "top",
-                label: "拍头 (12点)",
-                isMeasured: isTopMeasured,
-                measuredVal: _result?.tensionTopLbs,
-                health: _result?.topHealth,
-              ),
-            ),
-
-            // Center Node
-            Positioned(
-              child: _buildRacketNode(
-                id: "center",
-                label: "中心点",
-                isMeasured: isCenterMeasured,
-                measuredVal: _result?.center.tensionLbs,
-              ),
-            ),
-
-            // Side Node (3 o'clock)
-            Positioned(
-              right: 20,
-              child: _buildRacketNode(
-                id: "side",
-                label: "拍侧 (3点)",
-                isMeasured: isSideMeasured,
-                measuredVal: _result?.tensionSideLbs,
-                health: _result?.sideHealth,
-              ),
-            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+          children: [
+            _buildNodeInfoCard("top", "拍头 (12点)", isTopMeasured, _result?.tensionTopLbs, _result?.topHealth),
+            _buildNodeInfoCard("center", "中心点 (甜区)", isCenterMeasured, _result?.center.tensionLbs, null),
+            _buildNodeInfoCard("side", "拍侧 (对角线)", isSideMeasured, _result?.tensionSideLbs, _result?.sideHealth),
           ],
         ),
-      ),
+      ],
     );
   }
 
-  Widget _buildRacketNode({
-    required String id,
-    required String label,
-    required bool isMeasured,
-    double? measuredVal,
-    double? health,
-  }) {
+  Widget _buildInteractiveDot(String id, bool isMeasured) {
     final isActive = _activeNode == id;
-    
-    Color borderC = Colors.white24;
-    Color glowC = Colors.transparent;
+    Color dotColor = Colors.white24;
+    IconData icon = Icons.circle;
     
     if (isActive) {
-      borderC = const Color(0xFF00F2FE);
-      glowC = const Color(0xFF00F2FE).withOpacity(0.4);
+      dotColor = const Color(0xFF00F2FE);
+      icon = id == "center" ? Icons.center_focus_strong : (id == "top" ? Icons.arrow_upward : Icons.arrow_forward);
     } else if (isMeasured) {
-      borderC = Colors.greenAccent;
-      glowC = Colors.greenAccent.withOpacity(0.2);
+      dotColor = Colors.greenAccent;
+      icon = Icons.check_circle;
+    } else {
+      icon = id == "center" ? Icons.center_focus_strong : (id == "top" ? Icons.arrow_upward : Icons.arrow_forward);
     }
 
     return GestureDetector(
@@ -1112,58 +1309,92 @@ class _MainScreenState extends State<MainScreen> {
           _activeNode = id;
         });
       },
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      child: Container(
+        width: 28,
+        height: 28,
         decoration: BoxDecoration(
-          color: const Color(0xFF14182E).withOpacity(0.9),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: borderC, width: 2),
+          color: const Color(0xFF14182E),
+          shape: BoxShape.circle,
+          border: Border.all(color: dotColor, width: 2),
           boxShadow: [
-            if (glowC != Colors.transparent)
+            if (isActive)
               BoxShadow(
-                color: glowC,
-                blurRadius: 12,
+                color: const Color(0xFF00F2FE).withOpacity(0.4),
+                blurRadius: 8,
                 spreadRadius: 2,
-              )
+              ),
           ],
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 11,
-                color: isActive ? const Color(0xFF00F2FE) : Colors.white60,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 4),
-            if (isMeasured && measuredVal != null) ...[
+        child: Center(
+          child: Icon(
+             icon,
+             size: 14,
+             color: dotColor,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildNodeInfoCard(String id, String label, bool isMeasured, double? measuredVal, double? health) {
+    final isActive = _activeNode == id;
+    Color borderC = isActive ? const Color(0xFF00F2FE) : Colors.white12;
+    
+    return Expanded(
+      child: GestureDetector(
+        onTap: () {
+          setState(() {
+            _activeNode = id;
+          });
+        },
+        child: Container(
+          margin: const EdgeInsets.symmetric(horizontal: 4),
+          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 8),
+          decoration: BoxDecoration(
+            color: Colors.white.withOpacity(0.02),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: borderC, width: 1.5),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
               Text(
-                "${measuredVal.toStringAsFixed(1)} 磅",
-                style: const TextStyle(
-                  fontSize: 14,
-                  color: Colors.white,
-                  fontWeight: FontWeight.w900,
+                label,
+                style: TextStyle(
+                  fontSize: 10,
+                  color: isActive ? const Color(0xFF00F2FE) : Colors.white54,
+                  fontWeight: FontWeight.bold,
                 ),
               ),
-              if (health != null)
+              const SizedBox(height: 4),
+              if (isMeasured && measuredVal != null) ...[
                 Text(
-                  "健康: ${health.toStringAsFixed(0)}%",
-                  style: TextStyle(
-                    fontSize: 10,
-                    color: health > 85 ? Colors.greenAccent : Colors.orangeAccent,
-                    fontWeight: FontWeight.bold,
+                  "${measuredVal.toStringAsFixed(1)} 磅",
+                  style: const TextStyle(
+                    fontSize: 13,
+                    color: Colors.white,
+                    fontWeight: FontWeight.w900,
                   ),
                 ),
-            ] else
-              const Text(
-                "未录制",
-                style: TextStyle(fontSize: 12, color: Colors.white24),
-              ),
-          ],
+                if (health != null)
+                  Text(
+                    "健康: ${health.toStringAsFixed(0)}%",
+                    style: TextStyle(
+                      fontSize: 8,
+                      color: health > 85 ? Colors.greenAccent : Colors.orangeAccent,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+              ] else
+                const Text(
+                  "未录制",
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: Colors.white24,
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -1925,6 +2156,25 @@ class _MainScreenState extends State<MainScreen> {
       );
     }
 
+    List<FlSpot> getSpotsForMags(Float32List mags, Float32List freqs) {
+      List<FlSpot> spots = [];
+      final minIdx = freqs.indexWhere((f) => f >= 500.0);
+      final maxIdx = freqs.indexWhere((f) => f >= 3500.0);
+      if (minIdx != -1 && maxIdx != -1) {
+        double maxMag = 0.0;
+        for (int i = minIdx; i < maxIdx; i++) {
+          if (mags[i] > maxMag) maxMag = mags[i];
+        }
+        
+        final step = ((maxIdx - minIdx) / 150).ceil();
+        for (int i = minIdx; i < maxIdx; i += step) {
+          final normMag = maxMag > 0 ? mags[i] / maxMag : 0.0;
+          spots.add(FlSpot(freqs[i], normMag));
+        }
+      }
+      return spots;
+    }
+
     final data = _result!.center;
     final centerSpots = getSpots(data);
     final topSpots = _result!.top != null ? getSpots(_result!.top!) : <FlSpot>[];
@@ -1932,53 +2182,99 @@ class _MainScreenState extends State<MainScreen> {
 
     List<LineChartBarData> lineBarsData = [];
 
-    // Center Series (Cyan)
-    lineBarsData.add(
-      LineChartBarData(
-        spots: centerSpots,
-        isCurved: true,
-        color: const Color(0xFF00F2FE),
-        barWidth: 3,
-        isStrokeCapRound: true,
-        dotData: const FlDotData(show: false),
-        belowBarData: BarAreaData(
-          show: true,
-          gradient: LinearGradient(
-            colors: [
-              const Color(0xFF00F2FE).withOpacity(0.15),
-              const Color(0xFF00F2FE).withOpacity(0.0),
-            ],
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
+    if (_result!.top != null || _result!.side != null) {
+      // Multi-point Mode: Render Center, Top, Side
+      lineBarsData.add(
+        LineChartBarData(
+          spots: centerSpots,
+          isCurved: true,
+          color: const Color(0xFF00F2FE),
+          barWidth: 3,
+          isStrokeCapRound: true,
+          dotData: const FlDotData(show: false),
+          belowBarData: BarAreaData(
+            show: true,
+            gradient: LinearGradient(
+              colors: [
+                const Color(0xFF00F2FE).withOpacity(0.15),
+                const Color(0xFF00F2FE).withOpacity(0.0),
+              ],
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+            ),
           ),
         ),
-      ),
-    );
-
-    // Top Series (Pink)
-    if (topSpots.isNotEmpty) {
-      lineBarsData.add(
-        LineChartBarData(
-          spots: topSpots,
-          isCurved: true,
-          color: Colors.pinkAccent,
-          barWidth: 2,
-          isStrokeCapRound: true,
-          dotData: const FlDotData(show: false),
-        ),
       );
-    }
 
-    // Side Series (Green)
-    if (sideSpots.isNotEmpty) {
+      if (topSpots.isNotEmpty) {
+        lineBarsData.add(
+          LineChartBarData(
+            spots: topSpots,
+            isCurved: true,
+            color: Colors.pinkAccent,
+            barWidth: 2,
+            isStrokeCapRound: true,
+            dotData: const FlDotData(show: false),
+          ),
+        );
+      }
+
+      if (sideSpots.isNotEmpty) {
+        lineBarsData.add(
+          LineChartBarData(
+            spots: sideSpots,
+            isCurved: true,
+            color: Colors.greenAccent,
+            barWidth: 2,
+            isStrokeCapRound: true,
+            dotData: const FlDotData(show: false),
+          ),
+        );
+      }
+    } else {
+      // Single-point Mode: Render average Center and individual taps
+      final List<Color> tapColors = [
+        Colors.orangeAccent.withOpacity(0.4),
+        Colors.purpleAccent.withOpacity(0.4),
+        Colors.tealAccent.withOpacity(0.4),
+      ];
+
+      for (int t = 0; t < data.tapMags.length; t++) {
+        final List<FlSpot> tapSpots = getSpotsForMags(data.tapMags[t], data.freqs);
+        if (tapSpots.isNotEmpty) {
+          lineBarsData.add(
+            LineChartBarData(
+              spots: tapSpots,
+              isCurved: true,
+              color: tapColors[t % tapColors.length],
+              barWidth: 1.5,
+              isStrokeCapRound: true,
+              dotData: const FlDotData(show: false),
+            ),
+          );
+        }
+      }
+
+      // Bold average Cyan line
       lineBarsData.add(
         LineChartBarData(
-          spots: sideSpots,
+          spots: centerSpots,
           isCurved: true,
-          color: Colors.greenAccent,
-          barWidth: 2,
+          color: const Color(0xFF00F2FE),
+          barWidth: 3.5,
           isStrokeCapRound: true,
           dotData: const FlDotData(show: false),
+          belowBarData: BarAreaData(
+            show: true,
+            gradient: LinearGradient(
+              colors: [
+                const Color(0xFF00F2FE).withOpacity(0.12),
+                const Color(0xFF00F2FE).withOpacity(0.0),
+              ],
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+            ),
+          ),
         ),
       );
     }
@@ -1994,24 +2290,43 @@ class _MainScreenState extends State<MainScreen> {
           ),
           const SizedBox(height: 8),
           const Text(
-            "展示球拍敲击声在频域上的能量分布。支持中心、拍头、拍侧三路信号的重叠比对（导入几路分析几路）。",
+            "展示球拍敲击声在频域上的能量分布。支持单次录音中多次敲击频谱的重叠对比或多点信号对比。",
             style: TextStyle(color: Colors.white30, fontSize: 12),
           ),
           const SizedBox(height: 15),
 
           // Legends for active graphs
-          Row(
-            children: [
-              _buildLegendItem("中心点 (甜区)", const Color(0xFF00F2FE)),
-              if (_result!.top != null) ...[
-                const SizedBox(width: 15),
-                _buildLegendItem("拍头 (12点)", Colors.pinkAccent),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                if (_result!.top != null || _result!.side != null) ...[
+                  _buildLegendItem("中心点 (甜区)", const Color(0xFF00F2FE)),
+                  if (_result!.top != null) ...[
+                    const SizedBox(width: 15),
+                    _buildLegendItem("拍头 (12点)", Colors.pinkAccent),
+                  ],
+                  if (_result!.side != null) ...[
+                    const SizedBox(width: 15),
+                    _buildLegendItem("拍侧 (对角线)", Colors.greenAccent),
+                  ],
+                ] else ...[
+                  _buildLegendItem("平均频谱", const Color(0xFF00F2FE)),
+                  if (data.tapMags.isNotEmpty) ...[
+                    const SizedBox(width: 15),
+                    _buildLegendItem("敲击一", Colors.orangeAccent),
+                  ],
+                  if (data.tapMags.length > 1) ...[
+                    const SizedBox(width: 15),
+                    _buildLegendItem("敲击二", Colors.purpleAccent),
+                  ],
+                  if (data.tapMags.length > 2) ...[
+                    const SizedBox(width: 15),
+                    _buildLegendItem("敲击三", Colors.tealAccent),
+                  ],
+                ],
               ],
-              if (_result!.side != null) ...[
-                const SizedBox(width: 15),
-                _buildLegendItem("拍侧 (3点)", Colors.greenAccent),
-              ],
-            ],
+            ),
           ),
           const SizedBox(height: 20),
 
@@ -2712,7 +3027,125 @@ class _MainScreenState extends State<MainScreen> {
       );
     }
   }
-
+  void _showCalibrationFeedbackDialog() {
+    final targetTensionController = TextEditingController(text: _result?.center != null ? _result!.center.tensionLbs.toStringAsFixed(1) : "25.0");
+    final now = DateTime.now();
+    final dateController = TextEditingController(text: "${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}");
+    
+    showDialog(
+      context: context,
+      builder: (BuildContext ctx) {
+        return AlertDialog(
+          backgroundColor: const Color(0xFF14182E),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: const BorderSide(color: Color(0xFF00F2FE), width: 1.5),
+          ),
+          title: const Row(
+            children: [
+              Icon(Icons.feedback_rounded, color: Color(0xFF00F2FE)),
+              SizedBox(width: 10),
+              Text(
+                "反馈校准数据",
+                style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
+              ),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                "请输入拉线时设定的实际磅数和拉线日期，我们将生成包含物理数据的校准 JSON 用于后台算法优化：",
+                style: TextStyle(color: Colors.white70, fontSize: 12, height: 1.4),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: targetTensionController,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                style: const TextStyle(color: Colors.white),
+                decoration: const InputDecoration(
+                  labelText: "拉线磅数 (lbs)",
+                  labelStyle: TextStyle(color: Color(0xFF00F2FE)),
+                  enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: Colors.white24)),
+                  focusedBorder: OutlineInputBorder(borderSide: BorderSide(color: Color(0xFF00F2FE))),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: dateController,
+                keyboardType: TextInputType.datetime,
+                style: const TextStyle(color: Colors.white),
+                decoration: const InputDecoration(
+                  labelText: "拉线日期 (YYYY-MM-DD)",
+                  labelStyle: TextStyle(color: Color(0xFF00F2FE)),
+                  enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: Colors.white24)),
+                  focusedBorder: OutlineInputBorder(borderSide: BorderSide(color: Color(0xFF00F2FE))),
+                ),
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                "生成的 JSON 包含：线径、拍型、测量频率。点击生成后会自动复制到您的剪贴板，并打开浏览器 GitHub Issues 页面，您直接发帖粘贴即可！",
+                style: TextStyle(color: Colors.white30, fontSize: 10, height: 1.3),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text("取消", style: TextStyle(color: Colors.white54)),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF00F2FE),
+                foregroundColor: Colors.black,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              ),
+              onPressed: () {
+                final double? machineTension = double.tryParse(targetTensionController.text);
+                
+                double f2Freq = 0.0;
+                if (_result?.center != null) {
+                  for (var peak in _result!.center.matchedPeaks) {
+                    if (peak.name == "f2 (1,1)") {
+                      f2Freq = peak.freq;
+                    }
+                  }
+                }
+                
+                final feedbackData = {
+                  "version": UpdateService.currentVersion,
+                  "shape": _shapeType,
+                  "string": _stringModel,
+                  "custom_diameter": _diameterController.text,
+                  "custom_density": _densityController.text,
+                  "custom_leff": _lEffController.text,
+                  "f1": _result?.center != null ? _result!.center.f1 : 0.0,
+                  "f2": f2Freq,
+                  "calculated_lbs": _result?.center != null ? _result!.center.tensionLbs : 0.0,
+                  "stringing_tension_lbs": machineTension ?? 0.0,
+                  "stringing_date": dateController.text,
+                };
+                final jsonString = jsonEncode(feedbackData);
+                Clipboard.setData(ClipboardData(text: jsonString));
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text("校准 JSON 已成功复制到剪贴板！")),
+                );
+                Navigator.of(ctx).pop();
+                
+                // Copy issues link and open in browser
+                Clipboard.setData(const ClipboardData(text: "https://github.com/yin8ruo/Tensity/issues"));
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text("Issues 链接已复制，可前往浏览器打开贴入反馈。")),
+                );
+              },
+              child: const Text("复制并前往反馈", style: TextStyle(fontWeight: FontWeight.bold)),
+            ),
+          ],
+        );
+      },
+    );
+  }
   void _deleteRecord(String racketId, int recordIndex) async {
     setState(() {
       for (var racket in _rackets) {
@@ -2730,7 +3163,7 @@ class _MainScreenState extends State<MainScreen> {
   void _showAddRacketDialog() {
     final nameController = TextEditingController();
     final modelController = TextEditingController();
-    String tempStringModel = _stringModels.contains("默认") && _stringModels.length > 1 ? _stringModels[1] : "默认";
+    String tempStringModel = _stringModels.contains("默认 (0.66mm尼龙线)") && _stringModels.length > 1 ? _stringModels[1] : "默认 (0.66mm尼龙线)";
     final targetController = TextEditingController(text: "25.0");
     
     showDialog(

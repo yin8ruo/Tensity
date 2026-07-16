@@ -251,6 +251,7 @@ impl SseDecode for crate::api::physics::AudioResult {
         let mut var_waveform = <Vec<f32>>::sse_decode(deserializer);
         let mut var_freqs = <Vec<f32>>::sse_decode(deserializer);
         let mut var_mags = <Vec<f32>>::sse_decode(deserializer);
+        let mut var_tapMags = <Vec<Vec<f32>>>::sse_decode(deserializer);
         let mut var_sr = <i32>::sse_decode(deserializer);
         let mut var_hitCount = <i32>::sse_decode(deserializer);
         let mut var_shapeType = <String>::sse_decode(deserializer);
@@ -264,6 +265,7 @@ impl SseDecode for crate::api::physics::AudioResult {
             waveform: var_waveform,
             freqs: var_freqs,
             mags: var_mags,
+            tap_mags: var_tapMags,
             sr: var_sr,
             hit_count: var_hitCount,
             shape_type: var_shapeType,
@@ -300,6 +302,18 @@ impl SseDecode for Vec<String> {
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
             ans_.push(<String>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<Vec<f32>> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<Vec<f32>>::sse_decode(deserializer));
         }
         return ans_;
     }
@@ -529,6 +543,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::physics::AudioResult {
             self.waveform.into_into_dart().into_dart(),
             self.freqs.into_into_dart().into_dart(),
             self.mags.into_into_dart().into_dart(),
+            self.tap_mags.into_into_dart().into_dart(),
             self.sr.into_into_dart().into_dart(),
             self.hit_count.into_into_dart().into_dart(),
             self.shape_type.into_into_dart().into_dart(),
@@ -658,6 +673,7 @@ impl SseEncode for crate::api::physics::AudioResult {
         <Vec<f32>>::sse_encode(self.waveform, serializer);
         <Vec<f32>>::sse_encode(self.freqs, serializer);
         <Vec<f32>>::sse_encode(self.mags, serializer);
+        <Vec<Vec<f32>>>::sse_encode(self.tap_mags, serializer);
         <i32>::sse_encode(self.sr, serializer);
         <i32>::sse_encode(self.hit_count, serializer);
         <String>::sse_encode(self.shape_type, serializer);
@@ -692,6 +708,16 @@ impl SseEncode for Vec<String> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <String>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<Vec<f32>> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <Vec<f32>>::sse_encode(item, serializer);
         }
     }
 }

@@ -43,6 +43,17 @@ $$\left(\frac{f_2}{f_1}\right)^2 = A + B \cdot x$$
 #### 4. 对称峰 Fallback 自动补偿 ($f_4(0,2)$ 模态)
 当用户仅进行了中点单次录音时，算法将自动转为利用高阶对称径向简谐模式 $f_4(0,2)$（理论比值 2.295）进行二维张力解耦，保障单次测量的横竖磅数物理支撑。
 
+#### 5. 实际声学经验公式与张力衰减规律 (Empirical Rules & Tension Decay)
+> [!NOTE]
+> 以下列出的数据关系为羽球圈内常用的**线性经验公式（Rule of Thumb）**，适合玩家进行日常自测与心算对照。而 **Tensity Pro 核心引擎则使用了更为精密完整的 2D 二维张力解耦动力学模型**（融合了真实的线材线密度 $\mu$、拍框有效弦长 $L_{\text{eff}}$ 修正以及非对称模态分析），以确保在切换不同球拍及线径时输出绝对精度。
+
+根据实测与社区统计，羽毛球弦面存在以下声学特性与物理张力衰减规律：
+- **数据关系**：常规的 20-30 磅拉线，弦面共振基频通常落在 **1000 Hz ~ 1300 Hz** 之间。张力每变化 **1 磅**，对应频率约变化 **30 Hz**。
+- **静置掉磅**：刚穿好线的前 24 小时内，由于线材在分子层面的自然拉伸（应力松弛），即使不打球也会流失 **1~2 磅**（对应频率下降 **30~60 Hz**）。
+- **击打掉磅**：在实际打球几次后，受到动态敲击冲击，会进一步流失 **1~2 磅**（频率再降 **30~60 Hz**）。
+- **影响因素**：初始设定磅数越高，掉磅越快；某些特定线材（如未进行合理预拉伸的粗线 BG65）更容易掉磅。此外，穿线机类型（如电子恒拉机 vs 机械重锤机）、拉线速度、夹具质量以及打结方式均会显著影响磅数的持久度。
+
+
 ---
 
 ### 🛠️ 编译与构建指南
@@ -128,6 +139,17 @@ To resolve the physical node limitation where the asymmetric $f_2$ mode has a no
 
 #### 4. Symmetric Peak Fallback ($f_4 (0,2)$ Mode)
 If only a center tap is recorded, the engine automatically falls back to the higher-order symmetric radial mode $f_4 (0,2)$ (theoretical ratio $2.295$) to estimate the 2D tension split.
+
+#### 5. Empirical Rules & Tension Decay
+> [!NOTE]
+> The relationships listed below are **linear empirical rules of thumb** commonly used by the badminton community for quick self-testing and mental estimation. **Tensity Pro's core engine uses a far more rigorous 2D tension decoupling dynamics model** (incorporating actual string linear density $\mu$, effective length $L_{\text{eff}}$ corrections, and asymmetric mode analysis) to ensure absolute measurement accuracy across different racquets and string gauges.
+
+According to experimental tests and community data, the string bed of a badminton racquet follows these acoustic and physical tension decay patterns:
+- **Tension to Frequency**: For typical tensions between 20 and 30 lbs, the fundamental frequency $f_1$ falls in the **1000 Hz to 1300 Hz** range. A **1 lb change in tension results in roughly a 30 Hz change** in frequency.
+- **Static Decay**: Within the first 24 hours of restringing, the string bed naturally loses **1 to 2 lbs** (dropping **30 to 60 Hz**) due to molecular stress relaxation, even if the racquet is not played with.
+- **Dynamic Decay**: After a few hours of play, dynamic impacts cause the tension to drop by an additional **1 to 2 lbs** (dropping another **30 to 60 Hz**).
+- **Influencing Factors**: Higher initial tensions decay faster. Certain strings (like thick, un-pre-stretched Nylon BG65) are more prone to rapid relaxation. Additionally, stringing machine type (electronic constant-pull vs. mechanical drop-weight), pulling speed, clamp quality, and knot tying all affect tension retention.
+
 
 ---
 

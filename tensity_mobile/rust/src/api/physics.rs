@@ -37,6 +37,7 @@ const STRING_DB: &[StringProfile] = &[
     StringProfile { name: "LN-No.5", material: "Nylon",     density_kg_m3: 1100.0, diameter_mm: 0.69 },
     StringProfile { name: "LN-No.7", material: "Nylon",     density_kg_m3: 1100.0, diameter_mm: 0.70 },
     // Victor Series (Nylon)
+    StringProfile { name: "VBS-63",  material: "Nylon",     density_kg_m3: 1100.0, diameter_mm: 0.63 },
     StringProfile { name: "VBS-66N", material: "Nylon",     density_kg_m3: 1100.0, diameter_mm: 0.66 },
     StringProfile { name: "VBS-68P", material: "Nylon",     density_kg_m3: 1100.0, diameter_mm: 0.68 },
     StringProfile { name: "VBS-70",  material: "Nylon",     density_kg_m3: 1100.0, diameter_mm: 0.70 },
@@ -44,12 +45,16 @@ const STRING_DB: &[StringProfile] = &[
     StringProfile { name: "NaturalGut", material: "NaturalGut", density_kg_m3: 1320.0, diameter_mm: 0.70 },
     // Kevlar
     StringProfile { name: "Kevlar",  material: "Kevlar",    density_kg_m3: 1440.0, diameter_mm: 0.70 },
+    // Generic Series (Nylon)
+    StringProfile { name: "通用63尼龙线", material: "Nylon",     density_kg_m3: 1100.0, diameter_mm: 0.63 },
+    StringProfile { name: "通用67尼龙线", material: "Nylon",     density_kg_m3: 1100.0, diameter_mm: 0.67 },
+    StringProfile { name: "通用70尼龙线", material: "Nylon",     density_kg_m3: 1100.0, diameter_mm: 0.70 },
 ];
 
-const DEFAULT_MU: f32 = 3.93e-4; // BG65 Nylon 0.70mm fallback
+const DEFAULT_MU: f32 = 3.763e-4; // 0.66mm Nylon fallback
 
 fn get_mu_for_string(model: &str) -> f32 {
-    if model.is_empty() || model == "默认" {
+    if model.is_empty() || model == "默认" || model == "默认 (0.66mm尼龙线)" {
         return DEFAULT_MU;
     }
     for profile in STRING_DB {
@@ -60,6 +65,43 @@ fn get_mu_for_string(model: &str) -> f32 {
     }
     DEFAULT_MU
 }
+
+fn parse_string_model(model: &str) -> (f32, f32, f32) {
+    let mu;
+    let mut l_eff = 0.242;
+    let mut strings_n = 22.0;
+
+    if model.starts_with("CUSTOM:") {
+        // Format: "CUSTOM:dia=0.65,den=1100.0,len=0.242,num=22.0"
+        let params_str = &model[7..];
+        let mut diameter = 0.67; // fallback diameter
+        let mut density = 1100.0; // fallback density
+
+        for part in params_str.split(',') {
+            let kv: Vec<&str> = part.split('=').collect();
+            if kv.len() == 2 {
+                let key = kv[0].trim();
+                let val = kv[1].trim();
+                if let Ok(num) = val.parse::<f32>() {
+                    match key {
+                        "dia" => diameter = num,
+                        "den" => density = num,
+                        "len" => l_eff = num,
+                        "num" => strings_n = num,
+                        _ => {}
+                    }
+                }
+            }
+        }
+        let r_m = diameter / 2.0 / 1000.0;
+        mu = density * PI * r_m * r_m;
+    } else {
+        mu = get_mu_for_string(model);
+    }
+
+    (mu, l_eff, strings_n)
+}
+
 
 /// List all available string models for UI dropdown
 pub fn list_string_models() -> Vec<String> {
@@ -111,6 +153,7 @@ pub struct AudioResult {
     pub waveform: Vec<f32>,
     pub freqs: Vec<f32>,
     pub mags: Vec<f32>,
+    pub tap_mags: Vec<Vec<f32>>,
     pub sr: i32,
     pub hit_count: i32,
     pub shape_type: String,
@@ -132,18 +175,31 @@ pub struct MultiPointResult {
     pub side_warning: String,
 }
 
-// ============================================================
 // Core Physics Functions
 // ============================================================
 
-// Constant physical parameters
-const L_EFF: f32 = 0.264;    // meters
-const STRINGS_N: f32 = 22.0;
-
-fn calculate_lbs(f1: f32, mu: f32) -> f32 {
-    let c = 2.0 * L_EFF * f1;
-    let t_n = (STRINGS_N / (STRINGS_N - 1.0)) * mu * c.powi(2);
-    t_n / 4.448
+fn calculate_lbs(f1: f32, mu: f32, l_eff: f32, strings_n: f32) -> f32 {
+    let c = 2.0 * l_eff * f1;
+    let t_n = (strings_n / (strings_n - 1.0)) * mu * c.powi(2);
+    let raw_lbs = t_n / 4.448;
+    if raw_lbs > 0.0 {
+        // Reconstruct effective diameter in mm from line density (assuming standard nylon density of 1100 kg/m3)
+        let d_mm = 2000.0 * (mu / (1100.0 * std::f32::consts::PI)).sqrt();
+        
+        // Parametric boundary factor gamma based on effective length scale:
+        let gamma = 0.2338 * (0.242 / l_eff).powi(2);
+        
+        // Parametric interlocking factor alpha based on bending stiffness and shear angle coupling:
+        let alpha = 0.03157 - 0.005 * (d_mm - 0.63);
+        
+        let gamma_sq = gamma * gamma;
+        let four_alpha = 4.0 * alpha;
+        let two_alpha = 2.0 * alpha;
+        
+        (-gamma + (gamma_sq + four_alpha * raw_lbs).sqrt()) / two_alpha
+    } else {
+        0.0
+    }
 }
 
 // Power-control estimation from paper Table 3 (Sensors 2023, 23, 5957)
@@ -263,13 +319,20 @@ fn detect_tap_position(matched_peaks: &[MatchedPeak]) -> String {
     }
 }
 
-fn analyze_audio_impl(y: &[f32], sr: usize, shape_type: &str, mu: f32) -> Result<AudioResult, String> {
+fn analyze_audio_impl(
+    y: &[f32],
+    sr: usize,
+    shape_type: &str,
+    mu: f32,
+    l_eff: f32,
+    strings_n: f32,
+) -> Result<AudioResult, String> {
     let valid_onsets = detect_onsets(y, sr);
     if valid_onsets.is_empty() {
         return Err("Error: 未能在音频中检测到清晰的敲击声。".to_string());
     }
     
-    let window_size = (sr as f32 * 0.1) as usize; // 100 ms
+    let window_size = (sr as f32 * 0.2) as usize; // 200 ms
     let decay_window_size = (sr as f32 * 0.5) as usize; // 500 ms
     
     let mut all_mags = Vec::new();
@@ -549,7 +612,7 @@ fn analyze_audio_impl(y: &[f32], sr: usize, shape_type: &str, mu: f32) -> Result
         }
     }
     
-    let tension_lbs = calculate_lbs(f1, mu);
+    let tension_lbs = calculate_lbs(f1, mu, l_eff, strings_n);
     
     let r2_theory = if shape_type.contains("平头拍") { 1.590 } else { 1.620 };
     let bessel_ratios = vec![
@@ -680,7 +743,7 @@ fn analyze_audio_impl(y: &[f32], sr: usize, shape_type: &str, mu: f32) -> Result
     
     // Physics report
     let mut report = analyze_physics_report(&matched_peaks, q_factor, final_decay, final_attack);
-    let joint_tension = calculate_joint_tension_impl(&matched_peaks, mu);
+    let joint_tension = calculate_joint_tension_impl(&matched_peaks, mu, l_eff, strings_n);
     
     // Anisotropy / Shape split (2D Rayleigh-Ritz Elliptical Membrane model)
     // f2/f1 ratios are split due to structural geometry (aspect ratio H/W) and tension difference.
@@ -752,6 +815,7 @@ fn analyze_audio_impl(y: &[f32], sr: usize, shape_type: &str, mu: f32) -> Result
         waveform: first_y_hit,
         freqs,
         mags: avg_mags,
+        tap_mags: all_mags.iter().take(3).cloned().collect(),
         sr: sr as i32,
         hit_count: valid_onsets.len() as i32,
         shape_type: shape_type.to_string(),
@@ -850,7 +914,7 @@ fn analyze_physics_report(matched_peaks: &[MatchedPeak], q_factor: f32, decay_ra
     report
 }
 
-fn calculate_joint_tension_impl(matched_peaks: &[MatchedPeak], mu: f32) -> f32 {
+fn calculate_joint_tension_impl(matched_peaks: &[MatchedPeak], mu: f32, l_eff: f32, strings_n: f32) -> f32 {
     let f1 = matched_peaks[0].freq;
     let f1_mag = matched_peaks[0].mag + 1e-10;
     let mut sum_weighted_f1 = 0.0f32;
@@ -878,10 +942,10 @@ fn calculate_joint_tension_impl(matched_peaks: &[MatchedPeak], mu: f32) -> f32 {
     }
     
     if sum_weights == 0.0 {
-        return calculate_lbs(f1, mu);
+        return calculate_lbs(f1, mu, l_eff, strings_n);
     }
     
-    calculate_lbs(sum_weighted_f1 / sum_weights, mu)
+    calculate_lbs(sum_weighted_f1 / sum_weights, mu, l_eff, strings_n)
 }
 
 fn analyze_multi_point_impl(
@@ -892,8 +956,10 @@ fn analyze_multi_point_impl(
     shape_type: &str,
     mu: f32,
     string_model: &str,
+    l_eff: f32,
+    strings_n: f32,
 ) -> Result<MultiPointResult, String> {
-    let mut center_res = analyze_audio_impl(center_y, sr, shape_type, mu)?;
+    let mut center_res = analyze_audio_impl(center_y, sr, shape_type, mu, l_eff, strings_n)?;
     center_res.string_model = string_model.to_string();
     
     let mut report = MultiPointResult {
@@ -921,7 +987,7 @@ fn analyze_multi_point_impl(
     
     // Analyze Top position
     if let Some(t_y) = top_y {
-        if let Ok(mut top_res) = analyze_audio_impl(t_y, sr, shape_type, mu) {
+        if let Ok(mut top_res) = analyze_audio_impl(t_y, sr, shape_type, mu, l_eff, strings_n) {
             top_res.string_model = string_model.to_string();
             report.is_multi_point = true;
             report.top = Some(top_res.clone());
@@ -953,7 +1019,7 @@ fn analyze_multi_point_impl(
     
     // Analyze Side position
     if let Some(s_y) = side_y {
-        if let Ok(mut side_res) = analyze_audio_impl(s_y, sr, shape_type, mu) {
+        if let Ok(mut side_res) = analyze_audio_impl(s_y, sr, shape_type, mu, l_eff, strings_n) {
             side_res.string_model = string_model.to_string();
             report.is_multi_point = true;
             report.side = Some(side_res.clone());
@@ -1020,8 +1086,8 @@ fn analyze_multi_point_impl(
 
 // FFI Wrappers for flutter_rust_bridge
 pub fn analyze_audio(y: Vec<f32>, sr: usize, shape_type: String, string_model: String) -> Result<AudioResult, String> {
-    let mu = get_mu_for_string(&string_model);
-    let mut result = analyze_audio_impl(&y, sr, &shape_type, mu)?;
+    let (mu, l_eff, strings_n) = parse_string_model(&string_model);
+    let mut result = analyze_audio_impl(&y, sr, &shape_type, mu, l_eff, strings_n)?;
     result.string_model = string_model;
     Ok(result)
 }
@@ -1034,7 +1100,7 @@ pub fn analyze_multi_point(
     shape_type: String,
     string_model: String,
 ) -> Result<MultiPointResult, String> {
-    let mu = get_mu_for_string(&string_model);
+    let (mu, l_eff, strings_n) = parse_string_model(&string_model);
     analyze_multi_point_impl(
         &center_y,
         top_y.as_deref(),
@@ -1043,6 +1109,8 @@ pub fn analyze_multi_point(
         &shape_type,
         mu,
         &string_model,
+        l_eff,
+        strings_n,
     )
 }
 

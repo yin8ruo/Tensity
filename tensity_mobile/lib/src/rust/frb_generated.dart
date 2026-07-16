@@ -267,8 +267,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   AudioResult dco_decode_audio_result(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 12)
-      throw Exception('unexpected arr length: expect 12 but see ${arr.length}');
+    if (arr.length != 13)
+      throw Exception('unexpected arr length: expect 13 but see ${arr.length}');
     return AudioResult(
       f1: dco_decode_f_32(arr[0]),
       tensionLbs: dco_decode_f_32(arr[1]),
@@ -278,10 +278,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       waveform: dco_decode_list_prim_f_32_strict(arr[5]),
       freqs: dco_decode_list_prim_f_32_strict(arr[6]),
       mags: dco_decode_list_prim_f_32_strict(arr[7]),
-      sr: dco_decode_i_32(arr[8]),
-      hitCount: dco_decode_i_32(arr[9]),
-      shapeType: dco_decode_String(arr[10]),
-      stringModel: dco_decode_String(arr[11]),
+      tapMags: dco_decode_list_list_prim_f_32_strict(arr[8]),
+      sr: dco_decode_i_32(arr[9]),
+      hitCount: dco_decode_i_32(arr[10]),
+      shapeType: dco_decode_String(arr[11]),
+      stringModel: dco_decode_String(arr[12]),
     );
   }
 
@@ -319,6 +320,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   List<String> dco_decode_list_String(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_String).toList();
+  }
+
+  @protected
+  List<Float32List> dco_decode_list_list_prim_f_32_strict(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>)
+        .map(dco_decode_list_prim_f_32_strict)
+        .toList();
   }
 
   @protected
@@ -463,6 +472,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_waveform = sse_decode_list_prim_f_32_strict(deserializer);
     var var_freqs = sse_decode_list_prim_f_32_strict(deserializer);
     var var_mags = sse_decode_list_prim_f_32_strict(deserializer);
+    var var_tapMags = sse_decode_list_list_prim_f_32_strict(deserializer);
     var var_sr = sse_decode_i_32(deserializer);
     var var_hitCount = sse_decode_i_32(deserializer);
     var var_shapeType = sse_decode_String(deserializer);
@@ -476,6 +486,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         waveform: var_waveform,
         freqs: var_freqs,
         mags: var_mags,
+        tapMags: var_tapMags,
         sr: var_sr,
         hitCount: var_hitCount,
         shapeType: var_shapeType,
@@ -521,6 +532,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var ans_ = <String>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
       ans_.add(sse_decode_String(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<Float32List> sse_decode_list_list_prim_f_32_strict(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <Float32List>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_list_prim_f_32_strict(deserializer));
     }
     return ans_;
   }
@@ -710,6 +734,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_list_prim_f_32_strict(self.waveform, serializer);
     sse_encode_list_prim_f_32_strict(self.freqs, serializer);
     sse_encode_list_prim_f_32_strict(self.mags, serializer);
+    sse_encode_list_list_prim_f_32_strict(self.tapMags, serializer);
     sse_encode_i_32(self.sr, serializer);
     sse_encode_i_32(self.hitCount, serializer);
     sse_encode_String(self.shapeType, serializer);
@@ -753,6 +778,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
       sse_encode_String(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_list_prim_f_32_strict(
+      List<Float32List> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_list_prim_f_32_strict(item, serializer);
     }
   }
 

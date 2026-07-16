@@ -6,7 +6,7 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `analyze_audio_impl`, `analyze_multi_point_impl`, `analyze_physics_report`, `calculate_joint_tension_impl`, `calculate_lbs`, `detect_onsets`, `detect_tap_position`, `estimate_power_control`, `get_mu_for_string`
+// These functions are ignored because they are not marked as `pub`: `analyze_audio_impl`, `analyze_multi_point_impl`, `analyze_physics_report`, `calculate_joint_tension_impl`, `calculate_lbs`, `detect_onsets`, `detect_tap_position`, `estimate_power_control`, `get_mu_for_string`, `parse_string_model`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `StringProfile`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
@@ -46,6 +46,7 @@ class AudioResult {
   final Float32List waveform;
   final Float32List freqs;
   final Float32List mags;
+  final List<Float32List> tapMags;
   final int sr;
   final int hitCount;
   final String shapeType;
@@ -60,6 +61,7 @@ class AudioResult {
     required this.waveform,
     required this.freqs,
     required this.mags,
+    required this.tapMags,
     required this.sr,
     required this.hitCount,
     required this.shapeType,
@@ -76,6 +78,7 @@ class AudioResult {
       waveform.hashCode ^
       freqs.hashCode ^
       mags.hashCode ^
+      tapMags.hashCode ^
       sr.hashCode ^
       hitCount.hashCode ^
       shapeType.hashCode ^
@@ -94,6 +97,7 @@ class AudioResult {
           waveform == other.waveform &&
           freqs == other.freqs &&
           mags == other.mags &&
+          tapMags == other.tapMags &&
           sr == other.sr &&
           hitCount == other.hitCount &&
           shapeType == other.shapeType &&

@@ -1,12 +1,13 @@
 import numpy as np
+import math
 import librosa
 from scipy.signal import find_peaks, peak_widths
 
 class TensityCore:
     def __init__(self):
         # Default string parameters (0.66mm nylon)
-        self.mu = 3.93e-4  # kg/m
-        self.L_eff = 0.264  # effective length in meters (calibrated for 2D formula)
+        self.mu = 3.763e-4  # kg/m (Default string parameters: 0.66mm nylon)
+        self.L_eff = 0.242  # effective length in meters (calibrated for 2D formula)
         self.N = 22        # number of strings in one direction
         
     def analyze_audio(self, audio_path, shape_type="平头拍 (Isometric)"):
@@ -28,7 +29,7 @@ class TensityCore:
         
         valid_onsets = []
         min_distance    = int(0.5 * sr)   # minimum gap between valid hits: 500 ms
-        window_size     = int(sr * 0.1)   # FFT analysis window: 100 ms
+        window_size     = int(sr * 0.2)   # FFT analysis window: 200 ms
         decay_window_size = int(sr * 0.5) # decay analysis window: 500 ms
 
         # Pre-filtering: two gates applied in order
@@ -365,8 +366,23 @@ class TensityCore:
         T_N = (self.N / (self.N - 1)) * self.mu * (c ** 2)
         
         # Convert to lbs
-        T_lbs = T_N / 4.448
-        return T_lbs
+        T_raw = T_N / 4.448
+        if T_raw > 0:
+            # Reconstruct effective diameter in mm from line density (assuming standard nylon density of 1100 kg/m3)
+            d_mm = 2000.0 * math.sqrt(self.mu / (1100.0 * math.pi))
+            
+            # Parametric boundary factor gamma based on effective length scale:
+            gamma = 0.2338 * ((0.242 / self.L_eff) ** 2)
+            
+            # Parametric interlocking factor alpha based on bending stiffness and shear angle coupling:
+            alpha = 0.03157 - 0.005 * (d_mm - 0.63)
+            
+            gamma_sq = gamma * gamma
+            four_alpha = 4.0 * alpha
+            two_alpha = 2.0 * alpha
+            
+            return (-gamma + math.sqrt(gamma_sq + four_alpha * T_raw)) / two_alpha
+        return 0.0
 
     # NOTE: _hps_fundamental was removed in v12 refactoring.
     # Badminton racket modes are non-harmonic (~1:1.59:2.14), making HPS
